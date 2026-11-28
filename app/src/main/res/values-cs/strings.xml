@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ovladač TV</string>
+    <string name="service_name">Ovladač TV pro telefonní aplikace</string>
+    <string name="service_desc">Ovládání šipkami a zobrazení na šířku pro aplikace psané jen pro telefony (Apple Music).</string>
+</resources>
