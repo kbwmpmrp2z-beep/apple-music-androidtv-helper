@@ -72,6 +72,7 @@ public class NavService extends AccessibilityService {
         AccessibilityNodeInfo mini;   // mini přehrávač dole
         boolean player;               // je otevřený celoobrazovkový přehrávač (Právě hraje / text písně / fronta)
         AccessibilityNodeInfo playerBox;          // kontejner otevřeného přehrávače
+        AccessibilityNodeInfo drawerBox;          // otevřené postranní menu (☰)
         int visited;
     }
 
@@ -587,7 +588,9 @@ public class NavService extends AccessibilityService {
         final String sig = t.sig;
         final Rect was = new Rect(t.r);
         // Svisle tah uprostřed obrazovky, vodorovně na řádku karty (jinak by se posunula jiná řada).
-        final int x0 = dx == 0 ? screenW / 2 : (dx > 0 ? (int) (screenW * 0.75f) : (int) (screenW * 0.25f));
+        // (svisle uprostřed vlastního seznamu – v postranním menu by tah uprostřed obrazovky menu zavřel)
+        final int x0 = dx == 0 ? (t.vScroll != null ? t.vScroll.centerX() : screenW / 2)
+                : (dx > 0 ? (int) (screenW * 0.75f) : (int) (screenW * 0.25f));
         final int y0 = dx == 0 ? (dy > 0 ? (int) (screenH * 0.80f) : (int) (screenH * 0.20f))
                 : Math.max(0, Math.min(screenH - 1, t.r.centerY()));
         final long t0 = SystemClock.uptimeMillis();
@@ -816,6 +819,11 @@ public class NavService extends AccessibilityService {
             t.player = true;
             AccessibilityNodeInfo box = t.playerBox;
             t.targets.removeIf(x -> !x.ancestors.contains(box) && !box.equals(x.node));
+        } else if (t.drawerBox != null) {
+            // Otevřené postranní menu leží přes stránku (karty pod ním jsou dál ve stromu) → jen jeho položky.
+            AccessibilityNodeInfo box = t.drawerBox;
+            t.targets.removeIf(x -> !x.ancestors.contains(box) && !box.equals(x.node));
+            if (t.targets.isEmpty()) Log.w(TAG, "postranní menu bez položek?");
         }
         if (Log.isLoggable(TAG, Log.VERBOSE)) {
             Log.v(TAG, "prvky: " + t.targets.size() + " z " + t.visited + " uzlů za "
@@ -854,6 +862,11 @@ public class NavService extends AccessibilityService {
         if (t.playerBox == null && id != null && (id.endsWith(":id/player_fragments_host") || id.endsWith(":id/player_root"))
                 && r.height() > screenH / 2) {
             t.playerBox = n;
+        }
+        // Postranní menu (☰) = NavigationView drawer_nav_view; zavřené je mimo obrazovku / neviditelné.
+        if (t.drawerBox == null && id != null && id.endsWith(":id/drawer_nav_view") && n.isVisibleToUser()
+                && r.width() > 200 && r.left < 50) {
+            t.drawerBox = n;
         }
         boolean seekBar = n.getRangeInfo() != null;
         if (seekBar && t.seek == null) {
