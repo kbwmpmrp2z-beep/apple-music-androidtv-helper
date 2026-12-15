@@ -37,7 +37,8 @@ With *Spatial Audio* on, Dolby Atmos tracks are passed through as E-AC-3 JOC ove
 ### Remote navigation (`NavService`, accessibility service)
 - **Arrow keys** move a white/red focus frame over clickable elements of Apple Music (cards, songs, `⋮`,
   mini player, tabs). **OK** = click, **hold OK** = long click. Back, media and volume keys go to the app.
-- **Scrolling by one item (touch helper).** Apple Music's lists only offer *page* scrolling
+- **Scrolling.** By default the list scrolls page by page at the screen edge (node actions). **Optional: by one item
+  with the touch helper.** Apple Music's lists only offer *page* scrolling
   (`ACTION_SCROLL_FORWARD/BACKWARD`, no `ACTION_SCROLL_IN_DIRECTION`), and accessibility gestures are cancelled on TVs
   without a `touchscreen`/`faketouch` feature (`dispatchGesture` → `isTouchOrFaketouchDevice`). So a small helper,
   `TouchServer`, runs as the ADB shell user (`app_process`) and injects real touch drags with
@@ -47,7 +48,9 @@ With *Spatial Audio* on, Dolby Atmos tracks are passed through as E-AC-3 JOC ove
     Ovladač app's uid (or shell), looked up in `/proc/net/tcp6`. Command: `drag x y dx dy ms`; the drag holds at the
     end so the list does not fling.
   - Start it over ADB (again after every TV reboot): `tools/touch-start.sh <tv-ip>`.
-  - Without the helper the service falls back to node actions: `ACTION_SHOW_ON_SCREEN`, then page at the edge.
+  - The service checks every 30 s whether the helper answers; without it, it uses node actions right away
+    (`ACTION_SHOW_ON_SCREEN`, then page at the edge).
+- With the side menu (☰) open, the frame stays inside the menu (`drawer_nav_view`); same for the full-screen player.
 - When the full-screen player is open, navigation stays inside it (`player_fragments_host` / `player_root`,
   visible thanks to `flagIncludeNotImportantViews`).
 - The accessibility tree is read on a background thread (Apple Music answers in 20 ms – 2 s).
