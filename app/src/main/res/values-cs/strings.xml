@@ -3,4 +3,5 @@
     <string name="app_name">Ovladač TV</string>
     <string name="service_name">Ovladač TV pro telefonní aplikace</string>
     <string name="service_desc">Ovládání šipkami a zobrazení na šířku pro aplikace psané jen pro telefony (Apple Music).</string>
+    <string name="player_name">Hudba</string>
 </resources>

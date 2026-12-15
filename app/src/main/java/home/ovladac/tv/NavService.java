@@ -37,7 +37,7 @@ public class NavService extends AccessibilityService {
     static final Set<String> APPS = Set.of("com.apple.android.music");
     /** Okna, která se jen ukážou přes aplikaci – kvůli nim se nic nepřepíná. */
     static final Set<String> IGNORE = Set.of("android", "com.android.systemui",
-            "com.google.android.permissioncontroller", "home.ovladac.tv");
+            "com.google.android.permissioncontroller");
 
     /** Bezpečná oblast (podíl výšky): nahoře plovoucí lišta záložek, dole mini přehrávač. */
     static final float SAFE_TOP = 0.11f, SAFE_BOTTOM = 0.86f;
@@ -82,6 +82,8 @@ public class NavService extends AccessibilityService {
 
     private volatile String front = "";
     private boolean imeShown;
+    /** Tlačítka má okno jiné aplikace (systémový dialog přes Apple Music, např. „Povolit ladění?“) → propouštět. */
+    private volatile boolean foreignFocus;
 
     private Target sel;                   // vybraný prvek
     private final ArrayDeque<Integer> queue = new ArrayDeque<>();
@@ -104,6 +106,22 @@ public class NavService extends AccessibilityService {
         screenW = b.width();
         screenH = b.height();
         hl = new Highlight(this);
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            // Ladění: adb shell am broadcast -a home.ovladac.tv.DEBUG_KEY --es key DOWN|UP|LEFT|RIGHT|OK
+            // (stisky z `input keyevent` služba přístupnosti nedostane). Jen debug build, odesílatel musí mít DUMP.
+            registerReceiver(new android.content.BroadcastReceiver() {
+                @Override public void onReceive(android.content.Context c, Intent i) {
+                    String key = i.getStringExtra("key");
+                    int code = "UP".equals(key) ? KeyEvent.KEYCODE_DPAD_UP : "DOWN".equals(key) ? KeyEvent.KEYCODE_DPAD_DOWN
+                            : "LEFT".equals(key) ? KeyEvent.KEYCODE_DPAD_LEFT : "RIGHT".equals(key) ? KeyEvent.KEYCODE_DPAD_RIGHT
+                            : "OK".equals(key) ? KeyEvent.KEYCODE_DPAD_CENTER : 0;
+                    if (code == 0) return;
+                    onKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+                    onKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+                }
+            }, new android.content.IntentFilter("home.ovladac.tv.DEBUG_KEY"), android.Manifest.permission.DUMP, null,
+                    android.content.Context.RECEIVER_EXPORTED);
+        }
         Log.i(TAG, "služba běží, obrazovka " + screenW + "x" + screenH);
         updateFront();
         // VPN jen pro Apple Music (bezztrátový zvuk i přes kabel) – běží spolu se službou.
@@ -138,10 +156,15 @@ public class NavService extends AccessibilityService {
     private void updateFront() {
         String pkg = null;
         int layer = Integer.MIN_VALUE;
-        boolean ime = false;
+        boolean ime = false, foreign = false;
         for (AccessibilityWindowInfo w : getWindows()) {
             int type = w.getType();
             if (type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) { ime = true; continue; }
+            if (w.isFocused() && type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) {
+                AccessibilityNodeInfo fr = Build.VERSION.SDK_INT >= 33 ? w.getRoot(0) : w.getRoot();
+                CharSequence fp = fr == null ? null : fr.getPackageName();
+                foreign = fp != null && !APPS.contains(fp.toString());
+            }
             if (type != AccessibilityWindowInfo.TYPE_APPLICATION || w.getLayer() < layer) continue;
             AccessibilityNodeInfo r = Build.VERSION.SDK_INT >= 33 ? w.getRoot(0) : w.getRoot();
             if (r == null || r.getPackageName() == null) continue;
@@ -149,6 +172,11 @@ public class NavService extends AccessibilityService {
             if (IGNORE.contains(p)) continue;
             pkg = p;
             layer = w.getLayer();
+        }
+        if (foreign != foreignFocus) {
+            foreignFocus = foreign;
+            Log.i(TAG, foreign ? "vpředu cizí okno – tlačítka propouštím" : "cizí okno pryč");
+            if (foreign) hl.hide();
         }
         if (ime != imeShown) {
             imeShown = ime;
@@ -174,7 +202,7 @@ public class NavService extends AccessibilityService {
             Log.v(TAG, "tlačítko " + KeyEvent.keyCodeToString(k) + " " + e.getAction()
                     + " vpředu=" + front + " klávesnice=" + imeShown);
         }
-        if (!APPS.contains(front) || imeShown) return false;
+        if (!APPS.contains(front) || imeShown || foreignFocus) return false;
         final int dir = k == KeyEvent.KEYCODE_DPAD_UP ? UP : k == KeyEvent.KEYCODE_DPAD_DOWN ? DOWN
                 : k == KeyEvent.KEYCODE_DPAD_LEFT ? LEFT : k == KeyEvent.KEYCODE_DPAD_RIGHT ? RIGHT : 0;
         boolean ok = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER
@@ -216,16 +244,17 @@ public class NavService extends AccessibilityService {
 
     // ---------------------------------------------------------------- zkratky
 
-    private static final int NOW_PLAYING = 1, SEEK_BACK = 2, SEEK_FWD = 3, PLAY_PAUSE = 4, PREV = 5, NEXT = 6;
+    private static final int NOW_PLAYING = 1, SEEK_BACK = 2, SEEK_FWD = 3, PLAY_PAUSE = 4, PREV = 5, NEXT = 6, MUSIC = 7;
     private static final int SEEK_SECONDS = 10;
     private long lastShortcut;
 
-    /** žlutá / 5 / ☰ = Právě hraje (otevřít / zavřít), červená / zelená = předchozí / další skladba,
-     *  4 / ⏪ = −10 s, 6 / ⏩ = +10 s, modrá = pauza. */
+    /** žlutá = obrazovka Hudba (PlayerActivity), 5 / ☰ = Právě hraje Apple Music (otevřít / zavřít, kvůli textu písně),
+     *  červená / zelená = předchozí / další skladba, 4 / ⏪ = −10 s, 6 / ⏩ = +10 s, modrá = pauza. */
     private static int shortcutOf(int k) {
         switch (k) {
-            case KeyEvent.KEYCODE_5: case KeyEvent.KEYCODE_NUMPAD_5:
-            case KeyEvent.KEYCODE_PROG_YELLOW: case KeyEvent.KEYCODE_MENU:
+            case KeyEvent.KEYCODE_PROG_YELLOW:
+                return MUSIC;
+            case KeyEvent.KEYCODE_5: case KeyEvent.KEYCODE_NUMPAD_5: case KeyEvent.KEYCODE_MENU:
                 return NOW_PLAYING;
             case KeyEvent.KEYCODE_4: case KeyEvent.KEYCODE_NUMPAD_4: case KeyEvent.KEYCODE_MEDIA_REWIND:
                 return SEEK_BACK;
@@ -244,6 +273,11 @@ public class NavService extends AccessibilityService {
 
     private void runShortcut(int what) {
         Log.d(TAG, "zkratka " + what);
+        if (what == MUSIC) {                            // TV obrazovka nad MediaSession Apple Music
+            hl.hide();
+            startActivity(new Intent(this, PlayerActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return;
+        }
         if (what == PLAY_PAUSE || what == PREV || what == NEXT) {   // tlačítka médií → přehrávání Apple Music
             int code = what == PREV ? KeyEvent.KEYCODE_MEDIA_PREVIOUS
                     : what == NEXT ? KeyEvent.KEYCODE_MEDIA_NEXT : KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
@@ -349,6 +383,18 @@ public class NavService extends AccessibilityService {
         if (!horiz && next != null && cur.vScroll != null && next.vScroll == null) {
             // Z obsahu na připnutý prvek (mini přehrávač dole, lišta nahoře) až na konci seznamu.
             if (edgeScroll(cur, dir)) return;
+        }
+        if (horiz && cur.vScroll != null && cur.r.width() < screenW * 0.6f && (!touchOk ? SystemClock.uptimeMillis() >= touchRetry : true)) {
+            // Řady karet se často nehlásí jako posouvatelné → posun do strany tahem v řadě karty.
+            int full = fullWidth(cur), margin = 60;
+            if (next == null) {
+                int pitch = full + full / 10;
+                if (touchScroll(cur, dir == RIGHT ? pitch : -pitch, 0, dir)) return;
+            } else if (next.r.width() < full - 4) {          // další karta useknutá okrajem obrazovky
+                int dx = dir == RIGHT ? next.r.left + full - (screenW - margin) : -(margin - (next.r.right - full));
+                select(next);
+                if (touchScroll(next, dx, 0, 0)) return;
+            }
         }
         if (next == null) {
             if (edgeScroll(cur, dir)) return;        // na kraji: posunout obsah, krok se zopakuje
@@ -462,6 +508,13 @@ public class NavService extends AccessibilityService {
     private void ensureVisible(Target t, int attempt) {
         int side = hiddenSide(t);
         if (side == 0) return;
+        if ((side == DOWN || side == UP) && attempt == 0) {
+            // Přesný tah prstem (pomocník TouchServer): posunout jen o tolik, aby byla karta celá vidět.
+            Rect safe = safeRect();
+            Rect full = fullRect(t);                 // useknutá karta hlásí jen viditelnou část
+            int dy = side == DOWN ? full.bottom - safe.bottom + 24 : -(safe.top - full.top + 24);
+            if (touchScroll(t, 0, dy, 0)) return;
+        }
         AccessibilityNodeInfo show = t.node;
         if (attempt > 0) {
             // Seznam bere místo pod mini přehrávačem jako viditelné → ukázat prvek, který je za vybraným.
@@ -495,6 +548,87 @@ public class NavService extends AccessibilityService {
         }), 350);
     }
 
+    /** Celý obdélník prvku i s částí za okrajem obrazovky (výška podle nejvyšší karty stejné šířky). */
+    private Rect fullRect(Target t) {
+        int h = t.r.height();
+        if (tree != null && t.r.width() < screenW * 0.6f) {
+            // Karty stejné šířky kdekoli na obrazovce (oříznutá může být celá řada); ne celošířkové nadpisy.
+            for (Target x : tree.targets) {
+                if (x.vScroll != null && Math.abs(x.r.width() - t.r.width()) <= 8) h = Math.max(h, x.r.height());
+            }
+        }
+        Rect r = new Rect(t.r);
+        if (h > r.height()) {
+            if (r.top <= 0) r.top = r.bottom - h;          // useknutá nahoře
+            else r.bottom = r.top + h;                     // useknutá dole
+        }
+        return r;
+    }
+
+    /** Plná šířka karty (nejširší karta stejné výšky; useknutá na kraji hlásí jen viditelnou část). */
+    private int fullWidth(Target t) {
+        int w = t.r.width();
+        if (tree != null) for (Target x : tree.targets) {
+            if (x.vScroll != null && x.r.width() < screenW * 0.6f && Math.abs(x.r.height() - t.r.height()) <= 8)
+                w = Math.max(w, x.r.width());
+        }
+        return w;
+    }
+
+    /** Pomocník pro tah běží? Po prvním neúspěchu se zkusí znovu až za minutu (jinak původní posun akcemi). */
+    private boolean touchOk = true;
+    private long touchRetry;
+
+    /** Posune obsah tahem o dy px a pak vybere tentýž prvek (při malém posunu se prvky nerecyklují). */
+    private boolean touchScroll(Target t, int dx, int dy, int advance) {
+        if (!touchOk && SystemClock.uptimeMillis() < touchRetry) return false;
+        busy = true;
+        final AccessibilityNodeInfo node = t.node;
+        final String sig = t.sig;
+        final Rect was = new Rect(t.r);
+        // Svisle tah uprostřed obrazovky, vodorovně na řádku karty (jinak by se posunula jiná řada).
+        final int x0 = dx == 0 ? screenW / 2 : (dx > 0 ? (int) (screenW * 0.75f) : (int) (screenW * 0.25f));
+        final int y0 = dx == 0 ? (dy > 0 ? (int) (screenH * 0.80f) : (int) (screenH * 0.20f))
+                : Math.max(0, Math.min(screenH - 1, t.r.centerY()));
+        final long t0 = SystemClock.uptimeMillis();
+        if (advance == 0) {                              // rámeček hned na očekávané místo, upřesní se po přečtení
+            Rect guess = fullRect(t);
+            guess.offset(-dx, -dy);
+            hl.show(guess);
+        }
+        reader.post(() -> {
+            boolean ok = Touch.scrollBy(x0, y0, dx, dy);
+            main.post(() -> {
+                touchOk = ok;
+                if (!ok) {
+                    touchRetry = SystemClock.uptimeMillis() + 60000;
+                    busy = false;
+                    ensureVisible(t, 0);                 // původní cesta (akce seznamu)
+                    if (!busy) pump();
+                    return;
+                }
+                invalidate();
+                main.postDelayed(() -> withTree(() -> {
+                    busy = false;
+                    Rect exp = new Rect(was);
+                    exp.offset(-dx, -dy);
+                    Target again = refindAt(tree.targets, node, sig, exp);
+                    Log.d(TAG, "tah o " + dx + "," + dy + " px: " + was.toShortString() + " → "
+                            + (again == null ? "nenalezeno" : again.r.toShortString()) + ", "
+                            + (SystemClock.uptimeMillis() - t0) + " ms");
+                    if (again != null) {
+                        Target next = advance == 0 ? again : pick(again, advance, tree.targets, advance == LEFT || advance == RIGHT);
+                        if (next == null) next = again;
+                        select(next);
+                        if (next != again) ensureVisible(next, 0);
+                    }
+                    if (!busy) pump();
+                }), 80);
+            });
+        });
+        return true;
+    }
+
     private static long dist(Rect a, Rect b) {
         long dx = a.centerX() - b.centerX(), dy = a.centerY() - b.centerY();
         return dx * dx + dy * dy;
@@ -503,6 +637,11 @@ public class NavService extends AccessibilityService {
     /** Ve směru už není další prvek: seznam o stránku dál a vybrat první prvek ve směru. */
     private boolean edgeScroll(Target cur, int dir) {
         boolean horiz = dir == LEFT || dir == RIGHT;
+        if (!horiz && cur.vScroll != null && touchOk) {
+            // Další řada je celá mimo obrazovku → posunout o jednu řadu (výška karty + mezera), ne o stránku.
+            int row = cur.r.height() + screenH / 10;
+            if (touchScroll(cur, 0, dir == DOWN ? row : -row, dir)) return true;
+        }
         AccessibilityNodeInfo box = horiz ? cur.hNode : (cur.vNode != null ? cur.vNode : tree.mainVNode);
         if (box == null) return false;
         boolean ok = box.performAction(dir == DOWN || dir == RIGHT

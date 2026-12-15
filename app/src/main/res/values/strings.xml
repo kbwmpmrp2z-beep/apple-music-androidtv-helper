@@ -3,4 +3,5 @@
     <string name="app_name">TV Remote Helper</string>
     <string name="service_name">TV remote helper for phone-only apps</string>
     <string name="service_desc">D-pad navigation, colour-key shortcuts and lossless-over-Ethernet for Apple Music, a phone-only app.</string>
+    <string name="player_name">Music</string>
 </resources>

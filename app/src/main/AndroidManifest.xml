@@ -3,7 +3,22 @@
 
     <!-- VPN only for Apple Music: keep Wi-Fi connected next to Ethernet -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Album art (mzstatic.com) on the Music screen -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Quality of the playing track from Apple Music's player log; granted by adb (pm grant … READ_LOGS) -->
+    <uses-permission android:name="android.permission.READ_LOGS" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+
+    <!-- Package visibility (Android 11+): Apple Music (session icons, launch intent) and voice input -->
+    <queries>
+        <package android:name="com.apple.android.music" />
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
+
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <application
         android:allowBackup="false"
@@ -20,6 +35,46 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/nav_service" />
+        </service>
+
+        <!-- Music: TV screen for Apple Music (now playing, queue, search) via its MediaSession -->
+        <activity
+            android:name=".PlayerActivity"
+            android:banner="@drawable/banner"
+            android:configChanges="density|screenSize|smallestScreenSize|screenLayout|orientation|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="true"
+            android:icon="@drawable/icon"
+            android:label="@string/player_name"
+            android:launchMode="singleTask"
+            android:screenOrientation="landscape"
+            android:taskAffinity="home.ovladac.tv.hudba"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Search results and artist / album pages from music.apple.com -->
+        <activity
+            android:name=".BrowseActivity"
+            android:configChanges="density|screenSize|smallestScreenSize|screenLayout|orientation|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:label="@string/player_name"
+            android:screenOrientation="landscape"
+            android:taskAffinity="home.ovladac.tv.hudba"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
+        <!-- Empty listener: only the key to MediaSessionManager.getActiveSessions -->
+        <service
+            android:name=".MediaListener"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
         </service>
 
         <!-- Permission without a dialog: adb shell appops set home.ovladac.tv ACTIVATE_VPN allow -->

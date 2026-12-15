@@ -37,19 +37,48 @@ With *Spatial Audio* on, Dolby Atmos tracks are passed through as E-AC-3 JOC ove
 ### Remote navigation (`NavService`, accessibility service)
 - **Arrow keys** move a white/red focus frame over clickable elements of Apple Music (cards, songs, `⋮`,
   mini player, tabs). **OK** = click, **hold OK** = long click. Back, media and volume keys go to the app.
-- On this TV **accessibility gestures are cancelled** (even a single tap), so scrolling uses node actions only:
-  `ACTION_SHOW_ON_SCREEN` to reveal the selected element, `ACTION_SCROLL_FORWARD/BACKWARD` to page at the edge.
+- **Scrolling by one item (touch helper).** Apple Music's lists only offer *page* scrolling
+  (`ACTION_SCROLL_FORWARD/BACKWARD`, no `ACTION_SCROLL_IN_DIRECTION`), and accessibility gestures are cancelled on TVs
+  without a `touchscreen`/`faketouch` feature (`dispatchGesture` → `isTouchOrFaketouchDevice`). So a small helper,
+  `TouchServer`, runs as the ADB shell user (`app_process`) and injects real touch drags with
+  `InputManagerGlobal.injectInputEvent`. The list moves only as far as needed to show the selected card in full
+  (up/down, and left/right in card rows, which do not report themselves as scrollable).
+  - The helper listens on `127.0.0.1:47321` (SELinux blocks app → shell Unix sockets) and accepts only the
+    Ovladač app's uid (or shell), looked up in `/proc/net/tcp6`. Command: `drag x y dx dy ms`; the drag holds at the
+    end so the list does not fling.
+  - Start it over ADB (again after every TV reboot): `tools/touch-start.sh <tv-ip>`.
+  - Without the helper the service falls back to node actions: `ACTION_SHOW_ON_SCREEN`, then page at the edge.
 - When the full-screen player is open, navigation stays inside it (`player_fragments_host` / `player_root`,
   visible thanks to `flagIncludeNotImportantViews`).
 - The accessibility tree is read on a background thread (Apple Music answers in 20 ms – 2 s).
 
 | Key | Action (only while Apple Music is in front) |
 |---|---|
-| Yellow / 5 / Menu | open / close *Now Playing* |
+| Yellow | open the Music screen |
+| 5 / Menu | open / close Apple Music's *Now Playing* (lyrics) |
 | Red / Green | previous / next track |
 | 4 / ⏪ — 6 / ⏩ | seek −10 s / +10 s (player `SeekBar`, `ACTION_SET_PROGRESS`) |
 | Blue | play / pause |
 | ← → on the seek bar | seek −10 s / +10 s |
+
+### Music screen (`PlayerActivity`)
+A TV-style screen that controls Apple Music through its **MediaSession** (Apple Music keeps playing, so lossless /
+Atmos / the VPN are unchanged). Instant response and normal D-pad focus — no accessibility-tree reading.
+
+- artwork, title, seek bar (←/→ ±10 s, hold = faster), previous / play-pause / next, ±10 s;
+- Apple Music's own custom actions with its icons (favourite, shuffle, repeat, autoplay, add to library, create station);
+- *Up next*: the queue with artwork, OK jumps to a song (`skipToQueueItem`);
+- search by voice (`RecognizerIntent`) or keyboard → `playFromSearch`; recent searches as one-click chips;
+- colour keys: red / green = previous / next, blue = play/pause, yellow = back to Apple Music.
+
+Open it with the **yellow** key inside Apple Music, or from the app list ("Music" / "Hudba").
+Apple Music refuses `MediaBrowser` connections from other apps (`onGetRoot` returns null), so its library cannot be
+browsed here — browse in the app itself, play and control here. The session needs notification-listener access
+(the listener is empty and reads nothing):
+
+```bash
+adb shell cmd notification allow_listener home.ovladac.tv/.MediaListener
+```
 
 ## Install
 
@@ -77,14 +106,19 @@ on Android 14 (hidden API).
 Apple Music itself: install the official APK (Google Play does not offer it to TVs) and verify Apple's signature
 with `apksigner verify --print-certs` — the signer must be `CN=Apple Inc`.
 
+Build outside iCloud Drive / synced folders: they create duplicate files in `build/` ("… 2.xml", "… 3.dex").
+
 Debugging: `adb shell setprop log.tag.OvladacTV VERBOSE` and `adb logcat -s OvladacTV`.
-Keys injected with `adb shell input keyevent` do not reach accessibility services — test with a real remote.
+Keys injected with `adb shell input keyevent` do not reach accessibility services. Debug builds accept
+`adb shell am broadcast -a home.ovladac.tv.DEBUG_KEY --es key DOWN|UP|LEFT|RIGHT|OK` (sender needs `DUMP`, i.e. ADB);
+still confirm with a real remote.
 
 ## Limitations
 
 - Built for Apple Music only (`NavService.APPS`); the navigation heuristics are tuned to its layout.
-- On TVs that accept accessibility gestures, a cursor-style tool may work better.
-- The first/last row can stay partly under the floating tab bar / mini player (the list treats it as visible).
+- One-item scrolling needs the touch helper, which must be started over ADB after each reboot; whether it survives
+  switching ADB off depends on the TV (not verified here). Without it scrolling is page by page.
+- Section headers are focusable, so moving down goes card → header → card.
 - If Wi-Fi drops, Apple Music falls back to AAC until it is restarted with Wi-Fi back.
 
 ## Related
