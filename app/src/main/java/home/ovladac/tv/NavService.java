@@ -620,7 +620,11 @@ public class NavService extends AccessibilityService {
                             + (again == null ? "nenalezeno" : again.r.toShortString()) + ", "
                             + (SystemClock.uptimeMillis() - t0) + " ms");
                     if (again != null) {
-                        Target next = advance == 0 ? again : pick(again, advance, tree.targets, advance == LEFT || advance == RIGHT);
+                        boolean side = advance == LEFT || advance == RIGHT;
+                        boolean moved = Math.abs(again.r.left - exp.left - dx) > 8 || Math.abs(again.r.top - exp.top - dy) > 8
+                                || !again.r.equals(was);
+                        // Do strany se nic nepohnulo (mřížka, ne posuvná řada) → jako dřív na nejbližší prvek ve směru.
+                        Target next = advance == 0 ? again : pick(again, advance, tree.targets, side && moved);
                         if (next == null) next = again;
                         select(next);
                         if (next != again) ensureVisible(next, 0);
