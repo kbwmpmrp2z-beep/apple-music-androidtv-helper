@@ -123,6 +123,7 @@ public class NavService extends AccessibilityService {
             }, new android.content.IntentFilter("home.ovladac.tv.DEBUG_KEY"), android.Manifest.permission.DUMP, null,
                     android.content.Context.RECEIVER_EXPORTED);
         }
+        reader.post(touchProbe);
         Log.i(TAG, "služba běží, obrazovka " + screenW + "x" + screenH);
         updateFront();
         // VPN jen pro Apple Music (bezztrátový zvuk i přes kabel) – běží spolu se službou.
@@ -385,7 +386,7 @@ public class NavService extends AccessibilityService {
             // Z obsahu na připnutý prvek (mini přehrávač dole, lišta nahoře) až na konci seznamu.
             if (edgeScroll(cur, dir)) return;
         }
-        if (horiz && cur.vScroll != null && cur.r.width() < screenW * 0.6f && (!touchOk ? SystemClock.uptimeMillis() >= touchRetry : true)) {
+        if (horiz && cur.vScroll != null && cur.r.width() < screenW * 0.6f && touchOk) {
             // Řady karet se často nehlásí jako posouvatelné → posun do strany tahem v řadě karty.
             int full = fullWidth(cur), margin = 60;
             if (next == null) {
@@ -577,12 +578,18 @@ public class NavService extends AccessibilityService {
     }
 
     /** Pomocník pro tah běží? Po prvním neúspěchu se zkusí znovu až za minutu (jinak původní posun akcemi). */
-    private boolean touchOk = true;
-    private long touchRetry;
+    // Jen když pomocník opravdu odpověděl (zjišťuje se na pozadí každých 30 s) – bez něj hned původní posun po stránkách.
+    private volatile boolean touchOk;
+    private final Runnable touchProbe = new Runnable() {
+        @Override public void run() {
+            touchOk = Touch.available();
+            reader.postDelayed(this, 30000);
+        }
+    };
 
     /** Posune obsah tahem o dy px a pak vybere tentýž prvek (při malém posunu se prvky nerecyklují). */
     private boolean touchScroll(Target t, int dx, int dy, int advance) {
-        if (!touchOk && SystemClock.uptimeMillis() < touchRetry) return false;
+        if (!touchOk) return false;
         busy = true;
         final AccessibilityNodeInfo node = t.node;
         final String sig = t.sig;
@@ -604,9 +611,9 @@ public class NavService extends AccessibilityService {
             main.post(() -> {
                 touchOk = ok;
                 if (!ok) {
-                    touchRetry = SystemClock.uptimeMillis() + 60000;
                     busy = false;
-                    ensureVisible(t, 0);                 // původní cesta (akce seznamu)
+                    if (advance != 0) edgeScroll(t, advance);   // původní cesta (akce seznamu)
+                    else ensureVisible(t, 0);
                     if (!busy) pump();
                     return;
                 }

@@ -15,6 +15,18 @@ final class Touch {
 
     private Touch() {}
 
+    /** Běží pomocník? (krátké „ping“ na 127.0.0.1, bez něj spojení hned odmítnuto) */
+    static boolean available() {
+        try (Socket s = new Socket()) {
+            s.connect(new InetSocketAddress("127.0.0.1", TouchServer.PORT), 200);
+            s.setSoTimeout(500);
+            s.getOutputStream().write("ping\n".getBytes());
+            return "pong".equals(new BufferedReader(new InputStreamReader(s.getInputStream())).readLine());
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /**
      * Posune obsah o (dx, dy) px: kladné dx = obsah doleva (ukázat, co je vpravo), kladné dy = obsah nahoru.
      * Tah začíná v (x0, y0) — u vodorovného posunu na řádku vybrané karty. Vrací false, když pomocník neběží.
