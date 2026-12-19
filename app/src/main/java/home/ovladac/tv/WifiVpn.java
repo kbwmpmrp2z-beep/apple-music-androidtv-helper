@@ -26,6 +26,9 @@ import java.net.InetAddress;
 public class WifiVpn extends VpnService {
     static final String APP = "com.apple.android.music";
 
+    /** Mění se s každou změnou sítě pro Apple Music (ta pak první skladbu zase pustí v AAC, viz AmPlay). */
+    static volatile int generation;
+
     private final Handler main = new Handler(Looper.getMainLooper());
     private ConnectivityManager cm;
     private Network wifi;
@@ -86,6 +89,7 @@ public class WifiVpn extends VpnService {
         if (tun == null) establish();
         // Bez Wi-Fi podkladová síť = výchozí (kabel) → Apple Music zase uvidí Ethernet a hraje AAC.
         setUnderlyingNetworks(wifi != null ? new Network[] {wifi} : null);
+        generation++;
         Log.i(NavService.TAG, "VPN: " + why + ", podkladová síť " + (wifi != null ? wifi : "výchozí"));
     }
 

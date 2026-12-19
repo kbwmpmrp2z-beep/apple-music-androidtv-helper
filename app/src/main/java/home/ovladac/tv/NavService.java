@@ -99,7 +99,10 @@ public class NavService extends AccessibilityService {
 
     // ---------------------------------------------------------------- životní cyklus
 
+    static NavService inst;                // pro AtmosSwitch (stejný proces)
+
     @Override protected void onServiceConnected() {
+        inst = this;
         HandlerThread r = new HandlerThread("ovladac-strom");
         r.start();
         reader = new Handler(r.getLooper());
@@ -204,6 +207,7 @@ public class NavService extends AccessibilityService {
             Log.v(TAG, "tlačítko " + KeyEvent.keyCodeToString(k) + " " + e.getAction()
                     + " vpředu=" + front + " klávesnice=" + imeShown);
         }
+        if (AtmosSwitch.busy()) return k != KeyEvent.KEYCODE_HOME && k != KeyEvent.KEYCODE_VOLUME_UP && k != KeyEvent.KEYCODE_VOLUME_DOWN;
         if (!APPS.contains(front) || imeShown || foreignFocus) return false;
         final int dir = k == KeyEvent.KEYCODE_DPAD_UP ? UP : k == KeyEvent.KEYCODE_DPAD_DOWN ? DOWN
                 : k == KeyEvent.KEYCODE_DPAD_LEFT ? LEFT : k == KeyEvent.KEYCODE_DPAD_RIGHT ? RIGHT : 0;
@@ -250,7 +254,7 @@ public class NavService extends AccessibilityService {
     private static final int SEEK_SECONDS = 10;
     private long lastShortcut;
 
-    /** žlutá = obrazovka Hudba (PlayerActivity), 5 / ☰ = Právě hraje Apple Music (otevřít / zavřít, kvůli textu písně),
+    /** žlutá = Právě hraje v Moje hudba (NowActivity), 5 / ☰ = Právě hraje Apple Music (otevřít / zavřít, kvůli textu písně),
      *  červená / zelená = předchozí / další skladba, 4 / ⏪ = −10 s, 6 / ⏩ = +10 s, modrá = pauza. */
     private static int shortcutOf(int k) {
         switch (k) {
@@ -275,9 +279,9 @@ public class NavService extends AccessibilityService {
 
     private void runShortcut(int what) {
         Log.d(TAG, "zkratka " + what);
-        if (what == MUSIC) {                            // TV obrazovka nad MediaSession Apple Music
+        if (what == MUSIC) {                            // obal, ovládání a text písně nad MediaSession Apple Music
             hl.hide();
-            startActivity(new Intent(this, PlayerActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            startActivity(new Intent(this, NowActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
             return;
         }
         if (what == PLAY_PAUSE || what == PREV || what == NEXT) {   // tlačítka médií → přehrávání Apple Music

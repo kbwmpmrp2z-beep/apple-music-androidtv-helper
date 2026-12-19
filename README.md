@@ -1,7 +1,9 @@
 # TV Remote Helper for Apple Music on Android TV
 
 A small accessibility + VPN helper that makes the **official Apple Music Android app** usable on an Android TV /
-Google TV with a normal remote — and makes it stream **lossless (ALAC) over Ethernet**.
+Google TV with a normal remote — and makes it stream **lossless (ALAC) over Ethernet**. It also contains
+**My Music**, a TV app with its own home page, playlists, search and synced lyrics; the sound still comes from the
+official app.
 
 Tested on a Xiaomi MiTV-MOEU0 (Google TV, Android 14) with Apple Music 7.0.3, eARC to a Yamaha AV receiver.
 Nothing else is tested. Code comments and log messages are in Czech.
@@ -57,31 +59,48 @@ With *Spatial Audio* on, Dolby Atmos tracks are passed through as E-AC-3 JOC ove
 
 | Key | Action (only while Apple Music is in front) |
 |---|---|
-| Yellow | open the Music screen |
+| Yellow | open *Now Playing* of My Music |
 | 5 / Menu | open / close Apple Music's *Now Playing* (lyrics) |
 | Red / Green | previous / next track |
 | 4 / ⏪ — 6 / ⏩ | seek −10 s / +10 s (player `SeekBar`, `ACTION_SET_PROGRESS`) |
 | Blue | play / pause |
 | ← → on the seek bar | seek −10 s / +10 s |
 
-### Music screen (`PlayerActivity`)
-A TV-style screen that controls Apple Music through its **MediaSession** (Apple Music keeps playing, so lossless /
-Atmos / the VPN are unchanged). Instant response and normal D-pad focus — no accessibility-tree reading.
+### My Music (`LibraryActivity`) — the TV app
+A separate icon on the home screen, made for the D-pad. Apple Music keeps playing in the background and is controlled
+through its **MediaSession**, so lossless, Atmos and the VPN are unchanged.
 
-- artwork, title, seek bar (←/→ ±10 s, hold = faster), previous / play-pause / next, ±10 s;
-- Apple Music's own custom actions with its icons (favourite, shuffle, repeat, autoplay, add to library, create station);
-- *Up next*: the queue with artwork, OK jumps to a song (`skipToQueueItem`);
-- search by voice (`RecognizerIntent`) or keyboard → `playFromSearch`; recent searches as one-click chips;
-- colour keys: red / green = previous / next, blue = play/pause, yellow = back to Apple Music.
+- **Home page** with Apple's recommendations, recently played, stations; your **playlists**, albums, artists and songs
+  (empty tabs are hidden); search by voice or keyboard.
+- **Exact start**: OK on a song in the middle of a playlist plays that song. Apple Music only accepts links that start
+  from the beginning, so the app jumps through the queue and checks that the right song is really playing (`AmPlay`).
+- **Now Playing** (`NowActivity`, yellow key): artwork, seek bar, Apple Music's own actions (favourite, shuffle,
+  repeat, …), queue, and **lyrics** highlighted word by word where Apple has them. → moves into the lyrics,
+  ↑ ↓ picks a line, OK jumps to it in the song.
+- **Audio quality** that is really playing (ALAC bits / kHz, Dolby Atmos or AAC), read from the player's log
+  (`AudioQuality`).
+- **Dolby Atmos switch** (`AtmosSwitch`): Apple Music has no outside control for *Spatial Audio*, so the accessibility
+  service flips the switch in Apple Music's settings and returns; the current song is reloaded at the same position.
+- Colour keys everywhere: red / green = previous / next, blue = play / pause, yellow = Now Playing and back.
 
-Open it with the **yellow** key inside Apple Music, or from the app list ("Music" / "Hudba").
-Apple Music refuses `MediaBrowser` connections from other apps (`onGetRoot` returns null), so its library cannot be
-browsed here — browse in the app itself, play and control here. The session needs notification-listener access
-(the listener is empty and reads nothing):
+**Where the data comes from.** Apple Music refuses `MediaBrowser` connections from other apps, so lists and lyrics come
+from Apple's own web player: a hidden WebView with `music.apple.com`, where **you sign in yourself once** on Apple's page.
+The app does not read the password, tokens or cookies; it asks the page's MusicKit for the lists and caches them on the TV.
+This is the web player's internal interface, not a documented API for other apps: it can stop working at any time, and
+whether it suits Apple's terms is for you to judge. Search uses the public pages of music.apple.com.
+
+**The first song after Apple Music starts** may come as AAC. The app waits 3 s after waking Apple Music and then loads the
+first song twice; 5 of 5 cold starts on the test TV were ALAC. The first music therefore takes about 8–11 s, later 1–6 s.
+
+Permissions, granted over ADB (the notification listener is empty and reads nothing; it only unlocks the media session):
 
 ```bash
 adb shell cmd notification allow_listener home.ovladac.tv/.MediaListener
+adb shell pm grant home.ovladac.tv android.permission.READ_LOGS      # optional, only for the audio quality line
 ```
+
+With `READ_LOGS`, Android 14 also asks on the TV once after every start ("Allow access to all device logs?").
+If you decline, everything works except the quality line.
 
 ## Install
 
@@ -122,6 +141,11 @@ still confirm with a real remote.
 - One-item scrolling needs the touch helper, which must be started over ADB after each reboot; whether it survives
   switching ADB off depends on the TV (not verified here). Without it scrolling is page by page.
 - Section headers are focusable, so moving down goes card → header → card.
+- My Music is in Czech and uses the Czech storefront (`cz`, language `cs`); change it in the sources for other countries.
+- The Atmos switch looks for Czech or English texts in Apple Music's settings.
+- Playlists over 100 songs: the queue shows about 100 songs, so the jump may take longer; as a fallback only the chosen
+  song is started.
+- My Music was tested mostly with injected keys on one TV; behaviour after a TV reboot is not verified yet.
 - If Wi-Fi drops, Apple Music falls back to AAC until it is restarted with Wi-Fi back.
 
 ## Related

@@ -110,22 +110,14 @@ public class PlayerActivity extends Activity {
         if (u == null) return;
         pendingUrl = u;
         pendingTitle = i.getStringExtra("title");
-        if (mc != null) runPending();
+        runPending();
     }
 
     private void runPending() {
         if (pendingUrl == null) return;
         String u = pendingUrl;
         pendingUrl = null;
-        if (mc != null) {
-            Log.i(TAG, "Hudba: playFromUri " + u);
-            mc.getTransportControls().playFromUri(Uri.parse(u), new Bundle());
-        } else {                                          // Apple Music neběží → otevřít odkaz v ní
-            Log.i(TAG, "Hudba: bez relace, otevírám v Apple Music " + u);
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u)).setPackage(PKG).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } catch (Exception e) { Log.w(TAG, "Hudba: " + e); }
-        }
+        AmPlay.get(this).url(u);                          // probudí Apple Music a ohlídá bezztrátový zvuk
         playBtn.requestFocus();
     }
 
@@ -337,6 +329,8 @@ public class PlayerActivity extends Activity {
         sp.leftMargin = px(8);
         sp.rightMargin = px(8);
         actions.addView(sep, sp);
+        addBtn(actions, labeled(new Icons(Icons.LIBRARY), "Knihovna"), () -> startActivity(new Intent(this, LibraryActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)), 0);
         addBtn(actions, labeled(new Icons(Icons.MIC), "Hledat hlasem"), () -> Search.voice(this), 0);
         addBtn(actions, labeled(new Icons(Icons.KEYBOARD), "Napsat hledání"), () -> Search.keyboard(this, this::openSearch), 0);
         addBtn(actions, labeled(new Icons(Icons.NOTE), "Apple Music"), this::openAppleMusic, 0);
@@ -385,7 +379,7 @@ public class PlayerActivity extends Activity {
 
     /** Tlačítko řady akcí: kruh 40 + popisek pod ním. */
     private IconBtn labeled(android.graphics.drawable.Drawable icon, String label) {
-        return new IconBtn(this, icon, label, px(40), px(11), px(92));
+        return new IconBtn(this, icon, label, px(40), px(11), px(84));
     }
 
     private void setBackground(int base) {
@@ -426,7 +420,10 @@ public class PlayerActivity extends Activity {
         durText.setText(time(duration));
         String url = m.getString(MediaMetadata.METADATA_KEY_ART_URI);
         if (url == null) url = m.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI);
+        String own = AmPlay.art(m.getString(MediaMetadata.METADATA_KEY_TITLE), artist);      // z knihovny Apple Music obal neposílá
+        if (own != null) url = own;
         url = Images.sized(url, 600);
+        if (url != null && !url.startsWith("http")) url = null;
         if (url != null && url.equals(artUrl)) return;
         artUrl = url;
         Bitmap inline = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
@@ -512,7 +509,7 @@ public class PlayerActivity extends Activity {
         String t = m.getString(MediaMetadata.METADATA_KEY_TITLE);
         Toast.makeText(this, "Rádio podle skladby: " + t, Toast.LENGTH_SHORT).show();
         Log.i(TAG, "Hudba: rádio ze skladby " + id);
-        mc.getTransportControls().playFromUri(Uri.parse(AmWeb.stationUrl("ra." + id)), new Bundle());
+        AmPlay.get(this).url(AmWeb.stationUrl("ra." + id));
         return true;
     }
 
@@ -588,7 +585,8 @@ public class PlayerActivity extends Activity {
         lp.rightMargin = px(8);
         c.setLayoutParams(lp);
 
-        final String url = Images.sized(item.getDescription().getIconUri() == null ? null
+        String own = AmPlay.art(String.valueOf(item.getDescription().getTitle()), String.valueOf(item.getDescription().getSubtitle()));
+        final String url = Images.sized(own != null ? own : item.getDescription().getIconUri() == null ? null
                 : item.getDescription().getIconUri().toString(), 200);
         Runnable loadArt = () -> {
             if (iv.getDrawable() != null || url == null) return;
@@ -787,6 +785,9 @@ public class PlayerActivity extends Activity {
         }
         return super.onKeyDown(k, e);
     }
+
+    /** Zpět = ukázat, co bylo pod přehrávačem (aplikace Moje hudba, nebo plocha). */
+    @Override public void onBackPressed() { if (!isTaskRoot() || !moveTaskToBack(true)) super.onBackPressed(); }
 
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);

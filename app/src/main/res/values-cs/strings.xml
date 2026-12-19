@@ -4,4 +4,5 @@
     <string name="service_name">Ovladač TV pro telefonní aplikace</string>
     <string name="service_desc">Ovládání šipkami a zobrazení na šířku pro aplikace psané jen pro telefony (Apple Music).</string>
     <string name="player_name">Hudba</string>
+    <string name="library_name">Moje hudba</string>
 </resources>

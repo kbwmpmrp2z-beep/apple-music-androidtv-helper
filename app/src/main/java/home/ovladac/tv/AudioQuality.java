@@ -25,12 +25,14 @@ import java.util.regex.Pattern;
  */
 final class AudioQuality {
     private static final String TAG = "OvladacTV";
-    private static final String SRC = "SVAudioRendererNative";
+    private static final String SRC = "SVAudioRendererNative", HW = "audio_hw_primary";     // Dolby Atmos hlásí jen zvukový výstup TV
 
     static final class Fmt {
         long wall;          // čas spuštění dekodéru (ms, System.currentTimeMillis)
         String codec;       // ALAC | AAC
         int rate, bits, ch;
+
+        boolean atmos() { return "Dolby Atmos".equals(codec); }
 
         boolean lossless() { return "ALAC".equals(codec); }
 
@@ -45,7 +47,8 @@ final class AudioQuality {
         }
     }
 
-    private static final Pattern LINE = Pattern.compile("^\\s*(\\d+)\\.(\\d{3})\\d*\\s+\\d+\\s+\\d+\\s+[VDIWEF]\\s+" + SRC + "\\s*:\\s?(.*)$");
+    private static final Pattern LINE = Pattern.compile("^\\s*(\\d+)\\.(\\d{3})\\d*\\s+\\d+\\s+\\d+\\s+[VDIWEF]\\s+(?:" + SRC + "|" + HW + ")\\s*:\\s?(.*)$");
+    private static final Pattern EAC3 = Pattern.compile("metadata_callBack.*mime=audio/eac3");
     private static final Pattern INIT = Pattern.compile("^Initialize (\\w+)");
     private static final Pattern AUDIO = Pattern.compile("^audioFormat .*SampleRate:(\\d+) NumberOfChannels:(\\d+) BitsPerChannel:(\\d+)");
     private static final Pattern INPUT = Pattern.compile("^inputFormat: .*SampleRate:(\\d+) .*ChannelsPerFrame:(\\d+) .*FormatFlags: (\\d+)");
@@ -63,6 +66,15 @@ final class AudioQuality {
     private final Runnable onChange = () -> { Runnable l = listener; if (l != null) l.run(); };
     private Process proc;
     private Thread reader;
+    private volatile int seen;                // řádky přehrávače; 0 = Android čtení nepovolil (nebo se ještě nehrálo)
+
+    boolean works() { return seen > 0; }
+
+    /** Zeptat se znovu (po odmítnutí čtečka běží dál, ale nic nevidí). */
+    synchronized void ask() {
+        if (seen == 0 && proc != null) { proc.destroy(); proc = null; reader = null; }
+        ensureRunning(System.currentTimeMillis() - 30 * 60_000);
+    }
 
     private AudioQuality() {}
 
@@ -74,7 +86,7 @@ final class AudioQuality {
         if (proc != null && reader != null && reader.isAlive()) return;
         String since = String.format(Locale.ROOT, "%d.000", Math.max(0, sinceWall / 1000));
         try {
-            proc = new ProcessBuilder("logcat", "-v", "epoch", "-T", since, "-s", SRC + ":D")
+            proc = new ProcessBuilder("logcat", "-v", "epoch", "-T", since, "-s", SRC + ":D", HW + ":I")
                     .redirectErrorStream(true).start();
         } catch (Exception e) {
             Log.w(TAG, "Hudba: kvalita – logcat nejde spustit: " + e);
@@ -94,11 +106,23 @@ final class AudioQuality {
                 n++;
                 Matcher m = LINE.matcher(line);
                 if (!m.find()) continue;
+                seen++;
                 if (mine++ == 0) Log.i(TAG, "Hudba: kvalita – log přehrávače čtu");
                 long wall = Long.parseLong(m.group(1)) * 1000 + Long.parseLong(m.group(2));
                 String msg = m.group(3).trim();
                 Matcher x;
-                if ((x = INIT.matcher(msg)).find()) {
+                if (EAC3.matcher(msg).find()) {
+                    synchronized (events) {
+                        Fmt l = events.isEmpty() ? null : events.get(events.size() - 1);
+                        if (l != null && l.atmos() && wall - l.wall < 5000) continue;
+                        cur = new Fmt();
+                        cur.wall = wall;
+                        cur.codec = "Dolby Atmos";
+                        events.add(cur);
+                        if (events.size() > 50) events.remove(0);
+                    }
+                    cur = null;
+                } else if ((x = INIT.matcher(msg)).find()) {
                     cur = new Fmt();
                     cur.wall = wall;
                     cur.codec = x.group(1).toUpperCase(Locale.ROOT);

@@ -310,7 +310,33 @@ public class BrowseActivity extends Activity {
     private void play(String url, String toast) {
         Log.i(TAG, "Hudba: přehrát " + url);
         Toast.makeText(this, toast, Toast.LENGTH_SHORT).show();
+        if (getTaskId() == LibBase.task) {                // otevřeno z Moje hudba → zůstat v ní
+            AmPlay.get(this).url(url);
+            startActivity(new Intent(this, NowActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            return;
+        }
         startActivity(new Intent(this, PlayerActivity.class).setAction(PlayerActivity.ACTION_PLAY)
                 .putExtra("url", url).putExtra("title", toast));
+    }
+
+    /** Barevná tlačítka stejně jako ve zbytku Moje hudba. */
+    @Override public boolean onKeyDown(int k, android.view.KeyEvent e) {
+        boolean red = k == android.view.KeyEvent.KEYCODE_PROG_RED, green = k == android.view.KeyEvent.KEYCODE_PROG_GREEN,
+                blue = k == android.view.KeyEvent.KEYCODE_PROG_BLUE, yellow = k == android.view.KeyEvent.KEYCODE_PROG_YELLOW;
+        if (!(red || green || blue || yellow)) return super.onKeyDown(k, e);
+        if (e.getRepeatCount() > 0) return true;
+        if (yellow) {
+            startActivity(new Intent(this, NowActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            return true;
+        }
+        android.media.session.MediaController c = AmPlay.get(this).controller();
+        if (c == null) return true;
+        AmPlay.get(this).cancel();
+        android.media.session.PlaybackState ps = c.getPlaybackState();
+        if (red) c.getTransportControls().skipToPrevious();
+        else if (green) c.getTransportControls().skipToNext();
+        else if (ps != null && ps.getState() == android.media.session.PlaybackState.STATE_PLAYING) c.getTransportControls().pause();
+        else c.getTransportControls().play();
+        return true;
     }
 }

@@ -40,21 +40,13 @@
         <!-- Music: TV screen for Apple Music (now playing, queue, search) via its MediaSession -->
         <activity
             android:name=".PlayerActivity"
-            android:banner="@drawable/banner"
             android:configChanges="density|screenSize|smallestScreenSize|screenLayout|orientation|keyboard|keyboardHidden|navigation|uiMode"
-            android:exported="true"
-            android:icon="@drawable/icon"
+            android:exported="false"
             android:label="@string/player_name"
             android:launchMode="singleTask"
             android:screenOrientation="landscape"
             android:taskAffinity="home.ovladac.tv.hudba"
-            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
         <!-- Search results and artist / album pages from music.apple.com -->
         <activity
@@ -64,6 +56,52 @@
             android:label="@string/player_name"
             android:screenOrientation="landscape"
             android:taskAffinity="home.ovladac.tv.hudba"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
+        <!-- My Music: home page with recommendations, playlists and library for the remote; data from the signed-in music.apple.com web player -->
+        <activity
+            android:name=".LibraryActivity"
+            android:configChanges="density|screenSize|smallestScreenSize|screenLayout|orientation|keyboard|keyboardHidden|navigation|uiMode"
+            android:banner="@drawable/banner_app"
+            android:exported="true"
+            android:icon="@drawable/icon_app"
+            android:launchMode="singleTask"
+            android:label="@string/library_name"
+            android:screenOrientation="landscape"
+            android:taskAffinity="home.ovladac.tv.app"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".TracksActivity"
+            android:configChanges="density|screenSize|smallestScreenSize|screenLayout|orientation|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:label="@string/library_name"
+            android:screenOrientation="landscape"
+            android:taskAffinity="home.ovladac.tv.app"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
+        <activity
+            android:name=".NowActivity"
+            android:configChanges="density|screenSize|smallestScreenSize|screenLayout|orientation|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:label="@string/library_name"
+            android:screenOrientation="landscape"
+            android:taskAffinity="home.ovladac.tv.app"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
+        <activity
+            android:name=".LoginActivity"
+            android:configChanges="density|screenSize|smallestScreenSize|screenLayout|orientation|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:label="@string/library_name"
+            android:screenOrientation="landscape"
+            android:taskAffinity="home.ovladac.tv.app"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
         <!-- Empty listener: only the key to MediaSessionManager.getActiveSessions -->
